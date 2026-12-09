@@ -1,5 +1,6 @@
 package net.oyasai.meltype.conversion
 
+import net.oyasai.meltype.engine.hiraganaToKatakana
 import java.util.concurrent.CompletableFuture
 
 /**
@@ -10,17 +11,7 @@ class LocalDictionaryConverter : IConverter {
 
     companion object {
         // ひらがな -> カタカナ変換
-        fun toKatakana(hiragana: String): String {
-            val sb = StringBuilder()
-            for (c in hiragana) {
-                if (c in '\u3041'..'\u3096') {
-                    sb.append((c.code + 0x60).toChar())
-                } else {
-                    sb.append(c)
-                }
-            }
-            return sb.toString()
-        }
+        fun toKatakana(hiragana: String): String = hiragana.hiraganaToKatakana()
 
         // 基本辞書（挨拶やよく使う語句）
         private val CommonDict = mapOf(
@@ -38,7 +29,7 @@ class LocalDictionaryConverter : IConverter {
             "きん" to listOf("金", "きん"),
             "いし" to listOf("石", "いし"),
             "き" to listOf("木", "気", "き"),
-            "拠点" to listOf("拠点", "きょてん"),
+            "きょてん" to listOf("拠点", "きょてん"),
             "きょうは" to listOf("今日は", "きょうは"),
             "さがそう" to listOf("探そう", "さがそう"),
             "をさがそう" to listOf("を探そう", "をさがそう"),

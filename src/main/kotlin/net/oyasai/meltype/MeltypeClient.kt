@@ -60,6 +60,10 @@ object MeltypeClient : ClientModInitializer {
         // 1. 各エンジンの初期化
         romajiDetector = RomajiDetector()
         englishDetector = EnglishDetector.loadFromResource(ENGLISH_DICTIONARY_RESOURCE)
+        if (englishDetector.wordCount == 0) {
+            // 辞書が読めないと、英単語がすべて日本語として変換されてしまうので、原因が分かるように記録する
+            logger.warn("[MeltypeMC] English dictionary is empty or missing: $ENGLISH_DICTIONARY_RESOURCE")
+        }
         scoreEngine = ScoreEngine(romajiDetector, englishDetector)
         slashCommandGate = SlashCommandGate()
 
@@ -168,7 +172,16 @@ object MeltypeClient : ClientModInitializer {
             if (!isTextInputActive(s)) return@AllowCharType true
 
             try {
-                val c = charEvent.codepoint().toChar()
+                val codepoint = charEvent.codepoint()
+                // 絵文字など、1文字（Char）に収まらない文字は、Meltype では扱わない。
+                // 入力中の文字があれば先に確定して、その文字はバニラにそのまま入力してもらう
+                // （Char に切り詰めると、別の文字に化けてしまうため）
+                if (!Character.isBmpCodePoint(codepoint)) {
+                    if (session.isComposing) session.commitCurrent { commitText -> insertTextToScreen(s, commitText) }
+                    return@AllowCharType true
+                }
+
+                val c = codepoint.toChar()
                 val currentText = getCurrentTextFromScreen(s)
                 val handled = session.onCharTyped(c, currentText) { commitText ->
                     insertTextToScreen(s, commitText)
@@ -265,8 +278,9 @@ object MeltypeClient : ClientModInitializer {
                 return
             }
             // 看板（AbstractSignEditScreen）や本（BookEditScreen）向けフォールバック
-            for (c in text) {
-                screen.charTyped(CharacterEvent(c.code))
+            // 1文字ずつ入力として渡す（2つの Char で1文字になる漢字が割れないよう、コードポイント単位で渡す）
+            text.codePoints().forEach { codepoint ->
+                screen.charTyped(CharacterEvent(codepoint))
             }
         } catch (e: Throwable) {
             logger.error("[MeltypeMC] Failed to insert text to screen: $text", e)

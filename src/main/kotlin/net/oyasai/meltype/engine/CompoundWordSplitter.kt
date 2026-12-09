@@ -45,6 +45,8 @@ data class MultiCompoundSplit(
  * 英語の後に助詞や日本語が連続した場合（例: "diamondwosagasou"）や、
  * 日本語と英単語が助詞（てにをは等）を挟んで混在した一文（例: "kyouhadiamondwotoriniikou"）を
  * 英単語と日本語セグメントに自動分割するクラス
+ *
+ * 英単語として切り出さない語の一覧は [AmbiguousWords] にある。
  */
 class CompoundWordSplitter(
     private val englishDetector: EnglishDetector,
@@ -52,18 +54,15 @@ class CompoundWordSplitter(
 ) {
 
     companion object {
-        /**
-         * 短い英単語のうち、日本語ローマ字と重複して誤判定を起こしやすい単語を除外
-         */
-        private val AmbiguousWords = setOf(
-            "an", "in", "on", "at", "to", "no", "is", "he", "me", "do", "go",
-            "so", "my", "by", "us", "am", "it", "as", "if", "or", "you", "tou",
-            "sou", "kou", "kai", "dai", "mai", "tai", "sai", "kan", "man", "tan",
-            "ano", "ima", "asa", "sora", "hana", "kawa", "yama", "kiri", "ame",
-            "mori", "kami", "machi", "michi", "kaze", "tsuki", "hoshi", "kane",
-            "saga", "sagas", "date", "mine", "fine", "line", "sore", "are", "dare", "tame",
-            "motto", "dame"
-        )
+        /** 英単語として切り出す最短の長さ、探す最長の長さ */
+        private const val MIN_ENGLISH_WORD_LENGTH = 3
+        private const val MAX_ENGLISH_WORD_LENGTH = 20
+
+        /** 分割を試す、入力の最短の長さ（英単語3文字 + 助詞2文字（wo, ni, de 等）） */
+        private const val MIN_INPUT_LENGTH = 5
+
+        /** 入力全体がローマ字として読めるとき、この長さ以下の英単語は、日本語の一部とみなして切り出さない */
+        private const val MAX_SHORT_WORD_LENGTH = 4
 
         /**
          * 日本語の助詞・助動詞などのプレフィックス
@@ -76,14 +75,40 @@ class CompoundWordSplitter(
         )
     }
 
+    // ---------------------------------------------------------------------------------
+    // 判定の部品
+    // ---------------------------------------------------------------------------------
+
     /**
-     * 入力全体が（英単語を含まない前提で）完全に有効なローマ字として読め、かつ候補の英単語が短い場合は、
-     * 日本語の語の一部が英単語に誤判定されたとみなす（例: "hidarite" の末尾 "rite" は英単語ではなく「ひだりて」）
+     * 入力全体が（英単語を含まない前提で）完全に有効なローマ字として読めるか。
+     * 読める場合、短い英単語は、日本語の語の一部が英単語に誤判定されたとみなす
+     * （例: "hidarite" の末尾 "rite" は英単語ではなく「ひだりて」）
      */
     private fun isPureRomaji(raw: String): Boolean {
         val analysis = romajiDetector.analyze(raw)
         return analysis.isValid && analysis.partial.isEmpty()
     }
+
+    /** [word] を、英単語として切り出してよいか（[pureRomaji]: 入力全体がローマ字として読めるか） */
+    private fun isEnglishWordToSplit(word: String, pureRomaji: Boolean): Boolean {
+        if (word in AmbiguousWords.excludedFromSplit) return false
+        if (pureRomaji && word.length <= MAX_SHORT_WORD_LENGTH) return false
+        return englishDetector.isWord(word)
+    }
+
+    private fun startsWithParticle(text: String): Boolean = ParticlePrefixes.any { text.startsWith(it) }
+
+    private fun endsWithParticle(text: String): Boolean = ParticlePrefixes.any { text.endsWith(it) }
+
+    /** 英単語の前にある部分が、助詞で終わる、完結した日本語（ローマ字）か */
+    private fun isJapaneseEndingWithParticle(text: String): Boolean {
+        val analysis = romajiDetector.analyze(text)
+        return analysis.isValid && analysis.partial.isEmpty() && endsWithParticle(text)
+    }
+
+    // ---------------------------------------------------------------------------------
+    // 分割
+    // ---------------------------------------------------------------------------------
 
     /**
      * 文字列が「英単語 + 助詞/日本語ローマ字」の複合語であるかを判定し、分割結果を返します
@@ -91,37 +116,24 @@ class CompoundWordSplitter(
      * @return 分割できた場合は CompoundSplit、分割できない場合は null
      */
     fun split(raw: String): CompoundSplit? {
-        if (raw.length < 5) return null // 最低でも英単語3文字 + 助詞2文字（wo, ni, de 等）以上
+        if (raw.length < MIN_INPUT_LENGTH) return null
 
         val lower = raw.lowercase()
         val pureRomaji = isPureRomaji(lower)
 
         // 最長一致で英単語プレフィックスを探索 (末尾-1文字から3文字目まで走査)
-        for (len in lower.length - 1 downTo 3) {
+        for (len in lower.length - 1 downTo MIN_ENGLISH_WORD_LENGTH) {
             val prefix = lower.substring(0, len)
-            if (prefix in AmbiguousWords) continue
-            if (pureRomaji && prefix.length <= 4) continue
+            if (!isEnglishWordToSplit(prefix, pureRomaji)) continue
 
-            if (englishDetector.isWord(prefix)) {
-                val remainder = lower.substring(len)
+            // 残りの文字列が、助詞/助動詞で始まる、有効なローマ字であること
+            val remainder = lower.substring(len)
+            if (!startsWithParticle(remainder)) continue
+            if (!romajiDetector.analyze(remainder).isValid) continue
 
-                // 助詞判定: remainder の先頭が助詞/助動詞で始まっているかチェック
-                val startsWithParticle = ParticlePrefixes.any { remainder.startsWith(it) }
-                if (!startsWithParticle) continue
-
-                val analysis = romajiDetector.analyze(remainder)
-
-                // 残りの文字列が有効なローマ字であること
-                if (analysis.isValid) {
-                    val kana = romajiDetector.toKanaLenient(remainder)
-                    if (kana.isNotEmpty()) {
-                        return CompoundSplit(
-                            english = prefix,
-                            japaneseRaw = remainder,
-                            japaneseKana = kana
-                        )
-                    }
-                }
+            val kana = romajiDetector.toKanaLenient(remainder)
+            if (kana.isNotEmpty()) {
+                return CompoundSplit(english = prefix, japaneseRaw = remainder, japaneseKana = kana)
             }
         }
 
@@ -133,20 +145,15 @@ class CompoundWordSplitter(
      * 助詞（てにをは）を手がかりに文全体を日本語・英語セグメントに自動分割します。
      */
     fun splitSentence(raw: String): MultiCompoundSplit? {
-        if (raw.length < 5) return null
+        if (raw.length < MIN_INPUT_LENGTH) return null
         val lower = raw.lowercase()
         val pureRomaji = isPureRomaji(lower)
 
         // 走査: 長い英単語から順に、かつ前後の境界条件を満たすものを探索
-        for (len in minOf(lower.length, 20) downTo 3) {
+        for (len in minOf(lower.length, MAX_ENGLISH_WORD_LENGTH) downTo MIN_ENGLISH_WORD_LENGTH) {
             for (start in 0..(lower.length - len)) {
                 val end = start + len
-                val candidate = lower.substring(start, end)
-                if (candidate in AmbiguousWords) continue
-                if (pureRomaji && candidate.length <= 4) continue
-
-                // 英単語辞書に含まれるか
-                if (!englishDetector.isWord(candidate)) continue
+                if (!isEnglishWordToSplit(lower.substring(start, end), pureRomaji)) continue
 
                 val before = lower.substring(0, start)
                 val after = lower.substring(end)
@@ -154,70 +161,47 @@ class CompoundWordSplitter(
                 // before と after の少なくともどちらかが存在すること（単語単体は通常処理へ）
                 if (before.isEmpty() && after.isEmpty()) continue
 
-                // 境界条件の検証:
-                // before がある場合:
-                // - ローマ字として有効であること
-                // - 未完了子音（partial）がないこと
-                // - 末尾が助詞（てにをは等）で終わっていること！
-                if (before.isNotEmpty()) {
-                    val beforeAnalysis = romajiDetector.analyze(before)
-                    if (!beforeAnalysis.isValid || beforeAnalysis.partial.isNotEmpty()) continue
-                    val endsWithParticle = ParticlePrefixes.any { before.endsWith(it) }
-                    if (!endsWithParticle) continue
-                }
+                // 英単語の前は、助詞（てにをは等）で終わる、完結した日本語であること
+                if (before.isNotEmpty() && !isJapaneseEndingWithParticle(before)) continue
 
-                // after がある場合:
-                // - 先頭が助詞（てにをは等）で始まっていること！
-                // （※英単語の直後に日本語が続く場合は必ず助詞が来るため、助詞で始まることを要求して誤爆を完全に防止）
-                if (after.isNotEmpty()) {
-                    val startsWithParticle = ParticlePrefixes.any { after.startsWith(it) }
-                    if (!startsWithParticle) continue
-                }
+                // 英単語の後ろは、助詞で始まること
+                // （英単語の直後に日本語が続く場合は必ず助詞が来るので、これを条件にして誤爆を防ぐ）
+                if (after.isNotEmpty() && !startsWithParticle(after)) continue
 
-                // セグメントの構築
-                val segments = mutableListOf<SentenceSegment>()
-
-                if (before.isNotEmpty()) {
-                    val beforeOriginal = raw.substring(0, start)
-                    segments.add(
-                        SentenceSegment(
-                            raw = beforeOriginal,
-                            isEnglish = false,
-                            reading = romajiDetector.toKanaLenient(before)
-                        )
-                    )
-                }
-
-                val wordOriginal = raw.substring(start, end)
-                segments.add(
-                    SentenceSegment(
-                        raw = wordOriginal,
-                        isEnglish = true,
-                        reading = wordOriginal
-                    )
-                )
-
-                if (after.isNotEmpty()) {
-                    val afterOriginal = raw.substring(end)
-                    // after の中にさらに英単語があるか再帰的に探索
-                    val recursive = splitSentence(afterOriginal)
-                    if (recursive != null) {
-                        segments.addAll(recursive.segments)
-                    } else {
-                        segments.add(
-                            SentenceSegment(
-                                raw = afterOriginal,
-                                isEnglish = false,
-                                reading = romajiDetector.toKanaLenient(after)
-                            )
-                        )
-                    }
-                }
-
-                return MultiCompoundSplit(segments)
+                return MultiCompoundSplit(buildSegments(raw, start, end))
             }
         }
 
         return null
     }
+
+    /**
+     * [raw] の [start]〜[end] を英単語として、前・英単語・後ろ のセグメントを作る。
+     * 後ろの部分に、さらに英単語があれば、同じように分ける。
+     */
+    private fun buildSegments(raw: String, start: Int, end: Int): List<SentenceSegment> {
+        val segments = mutableListOf<SentenceSegment>()
+
+        if (start > 0) {
+            segments.add(japaneseSegment(raw.substring(0, start)))
+        }
+
+        val word = raw.substring(start, end)
+        segments.add(SentenceSegment(raw = word, isEnglish = true, reading = word))
+
+        if (end < raw.length) {
+            val after = raw.substring(end)
+            val nested = splitSentence(after)
+            if (nested != null) {
+                segments.addAll(nested.segments)
+            } else {
+                segments.add(japaneseSegment(after))
+            }
+        }
+
+        return segments
+    }
+
+    private fun japaneseSegment(raw: String): SentenceSegment =
+        SentenceSegment(raw = raw, isEnglish = false, reading = romajiDetector.toKanaLenient(raw.lowercase()))
 }

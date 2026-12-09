@@ -216,11 +216,7 @@ class RomajiDetector {
     /**
      * ひらがな文字列をカタカナに変換する
      */
-    fun toKatakana(hiragana: String): String {
-        return hiragana.map { c ->
-            if (c in 'ぁ'..'ゖ') c + 0x60 else c
-        }.joinToString("")
-    }
+    fun toKatakana(hiragana: String): String = hiragana.hiraganaToKatakana()
 
     /**
      * 半角英数字・記号列を全角英数字に変換する
@@ -238,6 +234,18 @@ class RomajiDetector {
         }.joinToString("")
     }
 }
+
+/** ひらがな（ぁ〜ゖ）をカタカナにする。ほかの文字は、そのまま */
+fun String.hiraganaToKatakana(): String {
+    val sb = StringBuilder(length)
+    for (c in this) {
+        sb.append(if (c in 'ぁ'..'ゖ') c + HIRAGANA_TO_KATAKANA_OFFSET else c)
+    }
+    return sb.toString()
+}
+
+/** ひらがなとカタカナの、文字番号の差（「あ」U+3042 → 「ア」U+30A2） */
+private const val HIRAGANA_TO_KATAKANA_OFFSET = 0x60
 
 /**
  * 語尾に残った半角の `n`（前が英字でないもの）を「ん」にする

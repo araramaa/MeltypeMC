@@ -36,12 +36,12 @@ class MeltypeConfigScreen(
         private const val FIRST_ROW_Y = 48
 
         /** 候補の表示数として選べる、2つの値（押すたびに切り替わる） */
-        private const val CANDIDATES_SMALL = 7
-        private const val CANDIDATES_LARGE = 9
+        private const val CANDIDATES_SMALL = MeltypeConfig.MIN_CANDIDATES
+        private const val CANDIDATES_LARGE = MeltypeConfig.MAX_CANDIDATES
 
         /** 日本語判定のしきい値の、選べる範囲（最大の次は 1 に戻る） */
-        private const val THRESHOLD_MIN = 1
-        private const val THRESHOLD_MAX = 4
+        private const val THRESHOLD_MIN = MeltypeConfig.MIN_JAPANESE_THRESHOLD
+        private const val THRESHOLD_MAX = MeltypeConfig.MAX_JAPANESE_THRESHOLD
 
         /** 案内の文字の色 */
         private const val HINT_COLOR = 0xFFAAAAAA.toInt()
@@ -215,7 +215,7 @@ class MeltypeConfigScreen(
         val mods = KeyEventCompat.glfwModifiers(event) and MeltypeConfig.TOGGLE_MODIFIER_MASK
         when {
             key == GLFW.GLFW_KEY_ESCAPE -> {
-                MeltypeConfig.toggleKeyCode = -1
+                MeltypeConfig.toggleKeyCode = MeltypeConfig.NO_KEY
                 MeltypeConfig.toggleKeyModifiers = 0
                 listeningForKey = false
             }

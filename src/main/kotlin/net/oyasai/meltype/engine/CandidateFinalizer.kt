@@ -17,7 +17,7 @@ object CandidateFinalizer {
         rawCandidate: String,
         kanaCandidate: String? = null,
         maxCandidatesConfig: Int = MeltypeConfig.maxCandidates
-    ): MutableList<String> {
+    ): List<String> {
         val distinct = fullList.distinct().toMutableList()
         if (kanaCandidate != null && !distinct.contains(kanaCandidate)) {
             distinct.add(kanaCandidate)
@@ -26,7 +26,7 @@ object CandidateFinalizer {
             distinct.add(rawCandidate)
         }
 
-        val maxCount = maxOf(maxCandidatesConfig, 7).coerceAtMost(9)
+        val maxCount = maxCandidatesConfig.coerceIn(MeltypeConfig.MIN_CANDIDATES, MeltypeConfig.MAX_CANDIDATES)
         // rawCandidate が maxCount 枠外にはみ出ないよう、末尾に必ず残す！
         if (!distinct.take(maxCount).contains(rawCandidate)) {
             distinct.remove(rawCandidate)
@@ -43,6 +43,6 @@ object CandidateFinalizer {
             }
         }
 
-        return distinct.take(maxCount).toMutableList()
+        return distinct.take(maxCount)
     }
 }

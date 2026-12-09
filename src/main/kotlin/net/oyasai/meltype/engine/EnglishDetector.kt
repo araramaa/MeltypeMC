@@ -29,6 +29,9 @@ class EnglishDetector(words: Collection<String>) {
         prefixSet = pSet
     }
 
+    /** 辞書に入っている単語の数（0 なら、辞書が読めていない） */
+    val wordCount: Int get() = wordSet.size
+
     /** 単語が英単語辞書に含まれるか */
     fun isWord(word: String): Boolean = wordSet.contains(word.lowercase())
 

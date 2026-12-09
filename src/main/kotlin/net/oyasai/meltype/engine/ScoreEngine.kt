@@ -33,15 +33,9 @@ class ScoreEngine(
         /**
          * 英語辞書に含まれているが、日本語日常語（ローマ字）として極めて頻出するため、
          * 単体入力時は日本語判定を最優先すべき単語リスト（例: sore=それ, are=あれ, dare=だれ, sake=酒 等）
+         * 一覧の中身は [AmbiguousWords] にある（語を足すときは、そちらを直す）。
          */
-        val AmbiguousJapaneseWords = setOf(
-            "are", "sore", "dare", "tame", "sake", "date", "mine", "fine", "line",
-            "kome", "mono", "koto", "shite", "shita", "demo", "doko", "nani",
-            "soko", "koko", "haka", "mori", "kami", "kaze", "tsuki", "hoshi",
-            "machi", "michi", "kane", "ame", "asa", "hiru", "yoru", "hana",
-            "kawa", "yama", "kiri", "sora", "ima", "ano", "kono", "sono",
-            "ohayou", "arigatou", "you", "motto", "dame"
-        )
+        val AmbiguousJapaneseWords: Set<String> get() = AmbiguousWords.japaneseDailyWords
     }
 
     /**

@@ -1,5 +1,6 @@
 package net.oyasai.meltype.engine
 
+import net.oyasai.meltype.config.MeltypeConfig
 import net.oyasai.meltype.conversion.ConversionLearningStore
 import net.oyasai.meltype.conversion.IConverter
 import java.util.concurrent.CompletableFuture
@@ -90,10 +91,10 @@ class ConversionPlanner(
                 if (katakana != null) full.addIfMissing(katakana)
                 full.addIfMissing(raw)
             }
-            CandidateFinalizer.finalize(full, raw, kana) as List<String>
+            CandidateFinalizer.finalize(full, raw, kana)
         }
 
-        return ConversionPlan(text, raw, immediate.distinct().take(9), final, keepSelection = true)
+        return ConversionPlan(text, raw, immediate.distinct().take(MeltypeConfig.MAX_CANDIDATES), final, keepSelection = true)
     }
 
     /**
@@ -127,7 +128,7 @@ class ConversionPlanner(
             val full = mutableListOf(noSpace, spaced)
             full.addIfMissing(split.previewText)
             full.addIfMissing(raw)
-            CandidateFinalizer.finalize(full, raw, split.previewText) as List<String>
+            CandidateFinalizer.finalize(full, raw, split.previewText)
         }
 
         return ConversionPlan(split.previewText, raw, immediate, final)
@@ -145,7 +146,7 @@ class ConversionPlanner(
         val final = converter.convertAsync(compound.japaneseKana).thenApply { resultList ->
             val full = resultList.map { "${compound.english}$it" }
             val ranked = learningStore.rankCandidates(raw, full)
-            CandidateFinalizer.finalize(ranked + listOf(initialKana), raw, initialKana) as List<String>
+            CandidateFinalizer.finalize(ranked + listOf(initialKana), raw, initialKana)
         }
 
         return ConversionPlan(raw, raw, immediate, final)
@@ -189,7 +190,7 @@ class ConversionPlanner(
             val synthesized = tokenFutures.joinToString(" ") { it.get().firstOrNull() ?: "" }
             val full = mutableListOf(synthesized)
             full.addIfMissing(immediateSentence)
-            CandidateFinalizer.finalize(full, rawSentence, immediateSentence) as List<String>
+            CandidateFinalizer.finalize(full, rawSentence, immediateSentence)
         }
 
         return ConversionPlan(text, rawSentence, listOf(immediateSentence, rawSentence), final)
