@@ -90,6 +90,12 @@ class MeltypeSession(
     var selectedCandidateIndex: Int = 0
         private set
 
+    /**
+     * 候補を選び始めたかどうか（Space の2回目・Tab・矢印キー・文節の伸縮をした後は true）。
+     * true の間だけ、数字キーを「候補の番号選び」として使う。変換した直後は false なので、数字はそのまま入力される。
+     */
+    private var isChoosingCandidate: Boolean = false
+
     /** 半角/全角キー押下直後のバッククォート/チルダ文字入力をブロックするフラグ */
     private var skipNextGraveChar: Boolean = false
 
@@ -369,15 +375,23 @@ class MeltypeSession(
             GLFW.GLFW_KEY_DOWN -> onDownKey()
             GLFW.GLFW_KEY_UP -> moveSelection(-1)
 
-            // 1〜9の数字キー (メインキー & テンキー): 候補のダイレクト選択
+            // 1〜9の数字キー (メインキー & テンキー): 候補を選び始めた後だけ、番号で直接選択
             in GLFW.GLFW_KEY_1..GLFW.GLFW_KEY_9 ->
-                hasCandidates && selectCandidateByIndex(keyCode - GLFW.GLFW_KEY_1, insertToChat)
+                onDigitKey(keyCode - GLFW.GLFW_KEY_1, modifiers, insertToChat)
             in GLFW.GLFW_KEY_KP_1..GLFW.GLFW_KEY_KP_9 ->
-                hasCandidates && selectCandidateByIndex(keyCode - GLFW.GLFW_KEY_KP_1, insertToChat)
+                onDigitKey(keyCode - GLFW.GLFW_KEY_KP_1, modifiers, insertToChat)
 
             else -> onOtherKey(keyCode)
         }
     }
+
+    /**
+     * 数字キー: 候補を選び始めた後は、[index] 番目の候補を選んで確定する。
+     * それ以外（変換した直後や、Shift などを押した記号入力）は消費せず、続けて届く文字の処理に任せる
+     * （入力中の文を確定してから、その数字・記号が入る）。
+     */
+    private fun onDigitKey(index: Int, modifiers: Int, insertToChat: (String) -> Unit): Boolean =
+        isChoosingCandidate && KeyClassifier.hasNoModifiers(modifiers) && selectCandidateByIndex(index, insertToChat)
 
     /** どれにも当てはまらないキー。F6〜F10 なら形式変換して消費、それ以外はバニラに任せる */
     private fun onOtherKey(keyCode: Int): Boolean {
@@ -400,6 +414,7 @@ class MeltypeSession(
         // 既に変換候補ウィンドウが出ている場合は次の候補へ
         if (hasCandidates) {
             selectedCandidateIndex = (selectedCandidateIndex + 1) % candidates.size
+            isChoosingCandidate = true
             return true
         }
 
@@ -483,6 +498,7 @@ class MeltypeSession(
         val count = candidates.size
         if (count == 0) return false
         selectedCandidateIndex = Math.floorMod(selectedCandidateIndex + step, count)
+        isChoosingCandidate = true
         updatePreviewForCurrentCandidate()
         return true
     }
@@ -503,6 +519,7 @@ class MeltypeSession(
      */
     private fun applyDirectCandidate(text: String) {
         conversionGeneration++
+        isChoosingCandidate = false
         val raw = rawBuffer.toString()
         val kana = romajiDetector.toKanaFinal(raw)
         val list = mutableListOf(text)
@@ -521,6 +538,7 @@ class MeltypeSession(
      */
     private fun updatePreview() {
         conversionGeneration++
+        isChoosingCandidate = false
         val text = rawBuffer.toString()
         if (text.isEmpty()) {
             previewKana = ""
@@ -568,6 +586,7 @@ class MeltypeSession(
 
         activeReading = activeKana
         activeRaw = activeRawPart
+        isChoosingCandidate = true // 文節を伸縮するのは、候補を選んでいる途中
         val generation = ++conversionGeneration
 
         // まず、学習済みの候補とかな・カタカナ・原文だけを、すぐに表示する
@@ -639,6 +658,7 @@ class MeltypeSession(
         val generation = ++conversionGeneration
         candidates = plan.immediate
         selectedCandidateIndex = 0
+        isChoosingCandidate = false
 
         plan.final.thenAccept { finalList ->
             synchronized(lock) {
@@ -731,6 +751,7 @@ class MeltypeSession(
             candidates = emptyList()
             selectedCandidateIndex = 0
             skipNextGraveChar = false
+            isChoosingCandidate = false
             activeReading = ""
             activeRaw = ""
         }
