@@ -19,9 +19,9 @@ class CommitTextResolver(
     fun resolveWithoutCandidates(raw: String, previewKana: String): String {
         if (previewKana.isEmpty()) return raw
 
-        compoundWordSplitter.splitSentence(raw)?.let { return it.noSpaceText }
-        compoundWordSplitter.split(raw)?.let { return "${it.english}${it.japaneseKana}" }
-        if (scoreEngine.isEnglishInput(raw)) return raw
+        compoundWordSplitter.splitSentence(raw)?.let { return it.withFinalN().noSpaceText }
+        compoundWordSplitter.split(raw)?.let { return "${it.english}${it.withFinalN().japaneseKana}" }
+        if (scoreEngine.isEnglishInput(raw)) return PunctuatedInput.toHalfWidthMarks(raw)
         return previewKana.withFinalN()
     }
 
@@ -36,7 +36,7 @@ class CommitTextResolver(
         if (raw.isNotEmpty() && raw != reading) {
             learningStore.recordSelection(raw, committedText)
         }
-        val compound = compoundWordSplitter.split(raw) ?: return
+        val compound = compoundWordSplitter.split(raw)?.withFinalN() ?: return
         if (!committedText.startsWith(compound.english)) return
         val japanesePart = committedText.removePrefix(compound.english)
         if (japanesePart.isNotEmpty()) {

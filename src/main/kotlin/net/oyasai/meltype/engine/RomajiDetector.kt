@@ -47,13 +47,14 @@ class RomajiDetector {
 
     /**
      * 位置 [i] の `n` が、撥音「ん」になるか。なるときは、使う文字数を返す（ならないときは 0）。
-     * "nn" なら 2 文字、`n` の次が子音（y 以外）なら 1 文字。
+     * "nn" なら 2 文字、`n` の次が子音（y 以外）や、句読点・空白などの記号なら 1 文字。
      */
     private fun hatsuonLength(s: String, i: Int): Int {
         if (s[i] != 'n' || i + 1 >= s.length) return 0
         val next = s[i + 1]
         return when {
             next == 'n' -> 2
+            next !in 'a'..'z' -> 1
             isConsonant(next) && next != 'y' -> 1
             else -> 0
         }

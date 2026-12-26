@@ -54,9 +54,18 @@ class ScoreEngine(
      */
     fun isEnglishInput(letters: String): Boolean {
         if (letters.isEmpty()) return false
+        // 句読点を含むときは、1語ずつ判定する（すべて英語か、mc.oyasai.net のようなホスト名なら、英語）
+        if (PunctuatedInput.hasMark(letters)) {
+            val words = PunctuatedInput.words(letters)
+            return PunctuatedInput.isHostName(letters) || (words.isNotEmpty() && words.all { isEnglishInput(it) })
+        }
+        // すべて大文字（例: OK, NO, I, TNT）は、日本語の語と同じつづりでも英語
+        if (letters.all { it in 'A'..'Z' }) return true
         val lower = letters.lowercase()
         // 日本語日常語（sore, are, dare, ima 等）は日本語
         if (lower in AmbiguousJapaneseWords) return false
+        // 大文字を含んでいる（例: Ok, Modrinth, Fabric, Discord）
+        if (letters.any { it in 'A'..'Z' }) return true
         // 1〜2文字の有効なローマ字（ha, he, to, no 等）は日本語
         if (lower.length <= 2 && romajiDetector.analyze(lower).isValid) return false
 
@@ -65,12 +74,7 @@ class ScoreEngine(
 
         // 2. ローマ字として無効な並び（子音連続など、辞書外の英単語・固有名詞）
         val analysis = romajiDetector.analyze(lower)
-        if (!analysis.isValid) return true
-
-        // 3. 大文字を含んでいる（例: Modrinth, Fabric, Discord）
-        if (letters.any { it in 'A'..'Z' }) return true
-
-        return false
+        return !analysis.isValid
     }
 
     fun evaluate(letters: String, isFinal: Boolean = false): DetectionResult {

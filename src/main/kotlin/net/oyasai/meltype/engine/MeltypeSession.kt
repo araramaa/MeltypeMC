@@ -215,7 +215,9 @@ class MeltypeSession(
      */
     private fun handleHybridChar(c: Char, currentChatText: String, insertToChat: (String) -> Unit): Boolean {
         // 1. スラッシュコマンド判定（最優先: コマンド入力時は自動直接入力）
-        if (slashCommandGate.shouldBypassIme(currentChatText, c)) {
+        //    入力中の文字があるときは、入力欄が空でも文の途中なので、「/」をコマンドの始まりとみなさない（例: hai/iie）
+        val isMidSentence = isComposing && currentChatText.isEmpty()
+        if (!isMidSentence && slashCommandGate.shouldBypassIme(currentChatText, c)) {
             if (isComposing) flushAsIs(insertToChat)
             return false // マイクラ標準処理に任せる
         }
@@ -223,7 +225,10 @@ class MeltypeSession(
         // 2. 空白（スペース）: keyPressed 側で英単語確定または日本語変換として処理するので、入力中は文字を入れない
         if (c == ' ') return isComposing
 
-        // 3. 入力可能な英字またはハイフン
+        // 3. 長音「ー」は日本語のすぐ後にだけ付くので、それ以外の場所の「-」は、マイナスとしてそのまま入れる（例: 100 -64 200）
+        if (c == '-' && !isComposing && currentChatText.lastOrNull()?.let(InputCharacters::isJapanese) != true) return false
+
+        // 4. 入力可能な英字またはハイフン
         if (InputCharacters.isRomajiInputChar(c)) {
             // 直前の単語が変換中（候補表示中）なら、先にチャット欄へ確定して、新しい単語の入力をクリーンに始める
             if (hasCandidates) commitCurrent(insertToChat)
@@ -234,27 +239,34 @@ class MeltypeSession(
             return true
         }
 
-        // 4. 日本語入力中の句読点・記号（確定させずにバッファに保持して、文の入力を続ける）
+        // 5. 日本語入力中の句読点・記号（確定させずにバッファに保持して、文の入力を続ける）
         val punctuation = if (isComposing) InputCharacters.toFullWidthPunctuation(c) else null
         if (punctuation != null) {
             appendToCompositionOrInsert(punctuation, insertToChat)
             return true
         }
 
-        // 5. 入力中でないときの波線記号（HYBRID では全角「～」を直接入れる）
+        // 6. 入力中でないときの波線記号（HYBRID では全角「～」を直接入れる）
         if (!isComposing && InputCharacters.isTilde(c)) {
             insertToChat("～")
             return true
         }
 
-        // 6. 外部IME（Windows IME等）から、ひらがな・カタカナ・漢字の確定文字が届いた場合
+        // 7. 外部IME（Windows IME等）から、ひらがな・カタカナ・漢字の確定文字が届いた場合
         //    二重入力を防ぐため、Meltype 側の未確定バッファは捨てて、外部IMEの文字だけをバニラに任せる
         if (InputCharacters.isJapanese(c)) {
             if (isComposing) reset()
             return false
         }
 
-        // 7. 英字以外の記号や数字: 入力中なら、先に確定してからその文字を入れる
+        // 8. 「-」だけを打った後の数字: 長音ではなく、マイナスの数（例: 座標-64）
+        if (c in '0'..'9' && !hasCandidates && rawBuffer.toString() == "-") {
+            reset()
+            insertToChat("-$c")
+            return true
+        }
+
+        // 9. 英字以外の記号や数字: 入力中なら、先に確定してからその文字を入れる
         if (isComposing) {
             commitCurrent(insertToChat)
             insertToChat(c.toString())
@@ -433,7 +445,7 @@ class MeltypeSession(
         // 英語判定（例: "diamond", "Modrinth"）: 変換候補は出さず、英単語＋半角スペースとして即座に確定
         // ※日本語の日常語（sore, are, dare, sake 等）は日本語変換の候補を表示する
         if (scoreEngine.isEnglishInput(currentRaw)) {
-            insertToChat("$currentRaw ")
+            insertToChat(PunctuatedInput.toHalfWidthMarks(currentRaw) + " ")
             reset()
             return true
         }

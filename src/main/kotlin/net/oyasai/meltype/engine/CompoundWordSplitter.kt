@@ -8,7 +8,10 @@ data class CompoundSplit(
     val english: String,
     val japaneseRaw: String,
     val japaneseKana: String
-)
+) {
+    /** 変換・確定の直前に使う、語尾の `n` を「ん」にしたもの */
+    fun withFinalN(): CompoundSplit = copy(japaneseKana = japaneseKana.withFinalN())
+}
 
 /**
  * 文の構成セグメント（日本語または英単語）
@@ -39,6 +42,10 @@ data class MultiCompoundSplit(
 
     /** スペースなし連結（例: "きょうはdiamondをとりにいこう"） */
     val noSpaceText: String get() = segments.joinToString("") { it.reading }
+
+    /** 変換・確定の直前に使う、日本語の語尾の `n` を「ん」にしたもの */
+    fun withFinalN(): MultiCompoundSplit =
+        MultiCompoundSplit(segments.map { if (it.isEnglish) it else it.copy(reading = it.reading.withFinalN()) })
 }
 
 /**
@@ -96,6 +103,15 @@ class CompoundWordSplitter(
         return englishDetector.isWord(word)
     }
 
+    /**
+     * [start]〜[end] が、もっと長い英単語の一部か（例: "together" の中の "get"）。
+     * そのときは、切り出さない。
+     */
+    private fun isInsideLongerEnglishWord(lower: String, start: Int, end: Int): Boolean {
+        val word = PunctuatedInput.wordAround(lower, start, end)
+        return word.length > end - start && word !in AmbiguousWords.japaneseDailyWords && englishDetector.isWord(word)
+    }
+
     private fun startsWithParticle(text: String): Boolean = ParticlePrefixes.any { text.startsWith(it) }
 
     private fun endsWithParticle(text: String): Boolean = ParticlePrefixes.any { text.endsWith(it) }
@@ -125,6 +141,7 @@ class CompoundWordSplitter(
         for (len in lower.length - 1 downTo MIN_ENGLISH_WORD_LENGTH) {
             val prefix = lower.substring(0, len)
             if (!isEnglishWordToSplit(prefix, pureRomaji)) continue
+            if (isInsideLongerEnglishWord(lower, 0, len)) continue
 
             // 残りの文字列が、助詞/助動詞で始まる、有効なローマ字であること
             val remainder = lower.substring(len)
@@ -154,6 +171,7 @@ class CompoundWordSplitter(
             for (start in 0..(lower.length - len)) {
                 val end = start + len
                 if (!isEnglishWordToSplit(lower.substring(start, end), pureRomaji)) continue
+                if (isInsideLongerEnglishWord(lower, start, end)) continue
 
                 val before = lower.substring(0, start)
                 val after = lower.substring(end)

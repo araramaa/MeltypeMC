@@ -19,7 +19,11 @@ object AmbiguousWords {
         "soko", "koko", "haka", "mori", "kami", "kaze", "tsuki", "hoshi",
         "machi", "michi", "kane", "ame", "asa", "hiru", "yoru", "hana",
         "kawa", "yama", "kiri", "sora", "ima", "ano", "kono", "sono",
-        "ohayou", "arigatou", "you", "motto", "dame"
+        "ohayou", "arigatou", "you", "motto", "dame",
+        // まで・来て・見て・して・ので・待って・俺・訳 など、会話でよく使う語
+        "made", "kite", "mite", "site", "node", "matte", "ore", "wake", "hare",
+        // 竹・金・銀・剣・骨・パン・点・面・変 など、マイクラの会話でよく使う語
+        "take", "kin", "gin", "ken", "hone", "pan", "ten", "men", "hen", "karate", "kimono", "judo"
     )
 
     /**

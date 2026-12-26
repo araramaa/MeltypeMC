@@ -33,6 +33,8 @@ class ConversionPlanner(
     private val learningStore: ConversionLearningStore
 ) {
 
+    private val mixedKanaFormatter = MixedKanaFormatter(romajiDetector, scoreEngine)
+
     /**
      * @param raw 入力中のアルファベット列
      * @param previewKana 現在のプレビュー文字列（空なら raw を使う）
@@ -54,10 +56,12 @@ class ConversionPlanner(
     }
 
     /** 単一単語（英語寄りなら英語を第1候補、日本語寄りなら学習・かな・カタカナ・生英字の順） */
-    private fun planSingleWord(raw: String, previewText: String): ConversionPlan {
+    private fun planSingleWord(typed: String, previewText: String): ConversionPlan {
         // 変換するときは、語尾の n を「ん」にする（例: harowin -> はろうぃん）
         val text = previewText.withFinalN()
-        val isEnglishDominant = scoreEngine.isEnglishInput(raw)
+        val isEnglishDominant = scoreEngine.isEnglishInput(typed)
+        // 英語のときは、記号を、打ったとおりの半角に戻す（例: github.com）
+        val raw = if (isEnglishDominant) PunctuatedInput.toHalfWidthMarks(typed) else typed
         val initialKana = romajiDetector.toKanaFinal(raw)
         val initialKatakana = romajiDetector.toKatakana(initialKana)
         val kana = initialKana.ifEmpty { raw }
@@ -101,7 +105,8 @@ class ConversionPlanner(
      * 複数セグメントからなるハイブリッド文（例: "kyouhadiamondwotoriniikou" -> "今日はdiamondを取りに行こう"）
      * 各日本語セグメントを変換し、英語セグメントと結合して候補を生成する
      */
-    fun planMultiCompound(split: MultiCompoundSplit, raw: String): ConversionPlan {
+    fun planMultiCompound(typedSplit: MultiCompoundSplit, raw: String): ConversionPlan {
+        val split = typedSplit.withFinalN()
         val immediate = listOf(split.noSpaceText, split.previewText, raw).distinct()
 
         val segmentFutures = split.segments.map { segment ->
@@ -135,7 +140,8 @@ class ConversionPlanner(
     }
 
     /** 英単語＋助詞/日本語の複合語（例: "diamondwosagasou"）。英単語は保護し、日本語部分のみ変換して結合 */
-    fun planCompound(compound: CompoundSplit, raw: String): ConversionPlan {
+    fun planCompound(typedCompound: CompoundSplit, raw: String): ConversionPlan {
+        val compound = typedCompound.withFinalN()
         val initialKana = "${compound.english}${compound.japaneseKana}"
 
         // 学習済み候補の事前適用（複合語全体および日本語部分）
@@ -161,25 +167,27 @@ class ConversionPlanner(
             if (token.isEmpty()) ""
             else if (scoreEngine.isPureEnglishWord(token)) token
             else {
-                val compound = compoundWordSplitter.split(token)
+                val compound = compoundWordSplitter.split(token)?.withFinalN()
                 if (compound != null) "${compound.english}${compound.japaneseKana}"
-                else romajiDetector.toKanaLenient(token)
+                else mixedKanaFormatter.format(token).withFinalN()
             }
         }
 
         // 各トークンごとに変換（複合語、英単語、日本語をそれぞれ最適処理）
         val tokenFutures = tokens.map { token ->
-            val compound = compoundWordSplitter.split(token)
+            val compound = compoundWordSplitter.split(token)?.withFinalN()
             if (compound != null) {
                 converter.convertAsync(compound.japaneseKana).thenApply { res ->
                     listOf("${compound.english}${res.firstOrNull() ?: compound.japaneseKana}")
                 }.exceptionally { listOf("${compound.english}${compound.japaneseKana}") }
+            } else if (scoreEngine.isEnglishInput(token)) {
+                CompletableFuture.completedFuture(listOf(PunctuatedInput.toHalfWidthMarks(token)))
             } else if (token.isEmpty() || scoreEngine.isPureEnglishWord(token) ||
                 scoreEngine.evaluate(token, isFinal = true).verdict == Verdict.ENGLISH
             ) {
                 CompletableFuture.completedFuture(listOf(token))
             } else {
-                val kana = romajiDetector.toKanaLenient(token)
+                val kana = mixedKanaFormatter.format(token).withFinalN()
                 converter.convertAsync(kana).thenApply { res ->
                     res.ifEmpty { listOf(kana) }
                 }.exceptionally { listOf(kana) }

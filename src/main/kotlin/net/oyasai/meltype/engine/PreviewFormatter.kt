@@ -9,6 +9,8 @@ class PreviewFormatter(
     private val scoreEngine: ScoreEngine,
     private val compoundWordSplitter: CompoundWordSplitter
 ) {
+    private val mixedKanaFormatter = MixedKanaFormatter(romajiDetector, scoreEngine)
+
     /**
      * 通常入力時のプレビューテキスト生成
      * 英単語一致・英語優勢時は英字のままプレビュー（ぢあもんdに化けるのを防止）
@@ -24,7 +26,7 @@ class PreviewFormatter(
                 else {
                     val compound = compoundWordSplitter.split(token)
                     if (compound != null) "${compound.english} ${compound.japaneseKana}"
-                    else romajiDetector.toKanaLenient(token)
+                    else mixedKanaFormatter.format(token)
                 }
             }
         }
@@ -43,11 +45,11 @@ class PreviewFormatter(
 
         // 英語（英単語辞書一致、ローマ字として無効な英字列、大文字を含む英字列等）は英語のままプレビュー！
         if (scoreEngine.isEnglishInput(text)) {
-            return text
+            return PunctuatedInput.toHalfWidthMarks(text)
         }
 
         return try {
-            romajiDetector.toKanaLenient(text)
+            mixedKanaFormatter.format(text)
         } catch (_: Throwable) {
             text
         }
